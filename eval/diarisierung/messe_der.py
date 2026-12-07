@@ -97,6 +97,12 @@ def main() -> int:
     from nemo.collections.asr.parts.utils.speaker_utils import rttm_to_labels
 
     szenen = [json.loads(z) for z in Path(a.manifest).read_text().splitlines() if z.strip()]
+    # Relative Pfade im Manifest gelten relativ zu seinem Ordner.
+    basis = Path(a.manifest).resolve().parent
+    for s in szenen:
+        for k in ("audio_filepath", "rttm_filepath"):
+            if s.get(k) and not Path(s[k]).is_absolute():
+                s[k] = str(basis / s[k])
     ziel = Path(a.ziel); ziel.mkdir(parents=True, exist_ok=True)
 
     t0 = time.time()

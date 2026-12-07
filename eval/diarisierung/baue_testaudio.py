@@ -164,9 +164,11 @@ def baue_szene(name: str, szene: dict, tts: str, ziel: Path) -> dict:
     with rttm.open("w", encoding="utf-8") as f:
         for wer, start, dauer in segmente:
             f.write(f"SPEAKER {name} 1 {start:.3f} {dauer:.3f} <NA> <NA> {wer} <NA> <NA>\n")
-    return {"audio_filepath": str(wav), "offset": 0, "duration": len(spur) / RATE,
+    # Pfade relativ zum Manifest: so passt es auf jedem Rechner und in jedem
+    # Container, in dem der Ordner haengt, und traegt keinen Heimatpfad.
+    return {"audio_filepath": wav.name, "offset": 0, "duration": len(spur) / RATE,
             "label": "infer", "text": "-", "num_speakers": len({s for s, _, _ in segmente}),
-            "rttm_filepath": str(rttm), "uem_filepath": None, "szene": name}
+            "rttm_filepath": rttm.name, "uem_filepath": None, "szene": name}
 
 
 def main() -> int:
