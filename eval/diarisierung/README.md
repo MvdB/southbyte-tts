@@ -103,6 +103,20 @@ Commit gepinnt, nicht `main` — ein beweglicher Hauptzweig wäre nicht
 reproduzierbar. Dazu braucht es `libsndfile1` und `ffmpeg` im Image sowie
 `Cython` und `packaging` vor der Installation.
 
+## Echte Aufnahmen: Protokoll und Demo-Seite
+
+Für Aufnahmen ohne hinterlegte Wahrheit, also ohne DER. `protokoll.py`
+transkribiert je Redebeitrag über einen laufenden ASR-Dienst (Standard: der
+Whisper-Judge auf 8007), `baue_demo_aufnahme.py` macht daraus eine HTML-Seite mit
+Sprecherspur und eingebettetem Audio. Aufnahmen und Ausgaben gehören nach
+`results/` und nicht ins Repo.
+
+```bash
+python3 eval/diarisierung/protokoll.py --audio <aufnahme.wav> --labels <spuren.txt> --ziel protokoll.json
+python3 eval/diarisierung/baue_demo_aufnahme.py --protokoll protokoll.json --audio <aufnahme.mp3> \
+  --titel "Beispielaufnahme" --ziel demo_aufnahme.html
+```
+
 ## Offene Fragen
 - **Welche Streaming-Latenz messen wir?** Das Modell kann 0,08 s bis 30,4 s
   Puffer. Für eine Aussage im Büro sind zwei Punkte sinnvoll: die empfohlene
