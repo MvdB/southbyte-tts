@@ -99,6 +99,16 @@ python eval/make_docs.py
 The other four adapters, their environment variables, the endpoints and the
 image layering: [`docs/serving.md`](docs/serving.md).
 
+Speech recognition models are compared on real voices — 862 German FLEURS
+recordings, one model at a time:
+
+```bash
+python eval/asr_fleurs.py holen                       # fetch the recordings once
+SATZ=fleurs ./eval/stt_vergleich.sh cohere rumble     # start, measure, stop
+```
+
+Results: [results.southbyte.de](https://results.southbyte.de/#stt).
+
 ## What to watch out for
 
 **Voice choice is not cosmetic.** With Qwen3-TTS the voice shifts entire error

@@ -29,6 +29,7 @@ Aufruf:
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import re
 import sys
@@ -49,16 +50,48 @@ def wav_seconds(p: Path) -> float:
         return w.getnframes() / w.getframerate()
 
 
+def transcribe_chat_kwargs(judge_url: str, model_id: str, wav: bytes, chat_kwargs: dict,
+                           prompt: str | None = None) -> str:
+    """Gesteuert ueber chat_template_kwargs. Ohne prompt nur Audio (Rumble-2-Flash), mit prompt
+    steht die Anweisung vor dem Audio (Nemotron-3.5-Transcribe)."""
+    b64 = base64.b64encode(wav).decode()
+    text = [{"type": "text", "text": prompt}] if prompt else []
+    r = requests.post(
+        f"{judge_url}/v1/chat/completions",
+        json={"model": model_id, "temperature": 0.0, "max_tokens": 2048,
+              "chat_template_kwargs": chat_kwargs,
+              "messages": [{"role": "user", "content": text + [
+                  {"type": "audio_url", "audio_url": {"url": f"data:audio/wav;base64,{b64}"}}]}]},
+        timeout=600)
+    r.raise_for_status()
+    # Ohne Sprachvorgabe nennt Rumble zuerst die erkannte Sprache; das ist kein Transkript.
+    return re.sub(r"^language [^<]*<asr_text>", "", r.json()["choices"][0]["message"]["content"].strip()).strip()
+
+
+def formularfelder(paare: list[str]) -> dict[str, str]:
+    """["transcript_mode=clean"] -> {"transcript_mode": "clean"}"""
+    falsch = [p for p in paare if "=" not in p]
+    if falsch:
+        raise SystemExit(f"--feld erwartet NAME=WERT, nicht {falsch}")
+    return dict(p.split("=", 1) for p in paare)
+
+
 def transcribe_any(judge_url: str, model_id: str, wav: bytes,
                    name: str, force: str = "auto",
                    prompt: str | None = None,
-                   asr_prompt: str | None = None) -> tuple[str, str]:
+                   asr_prompt: str | None = None,
+                   felder: dict[str, str] | None = None,
+                   chat_kwargs: dict | None = None) -> tuple[str, str]:
     """chat/completions mit Casing-Prompt bevorzugt (nur so liefert granite
     Interpunktion); Modelle ohne Audio-Chat fallen auf /v1/audio/transcriptions
     zurueck. Der benutzte Weg wird mitprotokolliert, weil er das Ausgabeformat
     beeinflusst. force='transcriptions' erzwingt den ASR-Endpunkt — noetig fuer
     Voxtral-Mini, das im Chat-Modus die Aufgabe als Uebersetzung auffasst und
-    englischen Text liefert."""
+    englischen Text liefert. `felder` sind zusaetzliche Formularfelder fuer den
+    ASR-Endpunkt, `chat_kwargs` waehlt den Weg ueber chat_template_kwargs."""
+    if chat_kwargs is not None:
+        weg = f"chat:{json.dumps(chat_kwargs, ensure_ascii=False)}"
+        return transcribe_chat_kwargs(judge_url, model_id, wav, chat_kwargs, prompt), weg
     if force != "transcriptions":
         try:
             t = transcribe(judge_url, model_id, wav, prompt=prompt)
@@ -71,14 +104,15 @@ def transcribe_any(judge_url: str, model_id: str, wav: bytes,
             f"{judge_url}/v1/audio/transcriptions",
             files={"file": (name, wav, "audio/wav")},
             data={"model": model_id, "language": "de",
-                  **({"prompt": asr_prompt} if asr_prompt else {})}, timeout=300)
+                  **({"prompt": asr_prompt} if asr_prompt else {}), **(felder or {})}, timeout=300)
         r.raise_for_status()
         return r.json()["text"].strip(), "transcriptions"
 
 
 def bench(judge_url: str, label: str, run_dirs: list[str],
           categories: set[str] | None, force: str = "auto",
-          prompt: str | None = None, asr_prompt: str | None = None) -> dict:
+          prompt: str | None = None, asr_prompt: str | None = None,
+          felder: dict[str, str] | None = None, chat_kwargs: dict | None = None) -> dict:
     model_id = stt_model_id(judge_url)
     testset = {}
     cases = []
@@ -105,7 +139,8 @@ def bench(judge_url: str, label: str, run_dirs: list[str],
     for i, (run, cid, cat, wav) in enumerate(cases, 1):
         c = testset[cid]
         try:
-            text, weg = transcribe_any(judge_url, model_id, wav.read_bytes(), wav.name, force, prompt, asr_prompt)
+            text, weg = transcribe_any(judge_url, model_id, wav.read_bytes(), wav.name, force, prompt, asr_prompt,
+                                       felder, chat_kwargs)
         except Exception as e:
             recs.append({"run": run, "id": cid, "category": cat,
                          "transcript": "", "error": f"{type(e).__name__}: {e}"})
@@ -129,7 +164,8 @@ def bench(judge_url: str, label: str, run_dirs: list[str],
     n = max(len(ok), 1)
     return {
         "label": label, "judge_model": model_id, "judge_url": judge_url,
-        "prompt": prompt or STT_PROMPT, "asr_prompt": asr_prompt, "n_clips": len(recs), "n_ok": len(ok),
+        "prompt": prompt if chat_kwargs is not None else prompt or STT_PROMPT, "asr_prompt": asr_prompt,
+        "felder": felder or {}, "chat_template_kwargs": chat_kwargs, "n_clips": len(recs), "n_ok": len(ok),
         "dauer_s": round(time.time() - t0, 1),
         "ziffernquote_normalization": round(
             sum(r["hat_ziffern"] for r in norm) / max(len(norm), 1), 4),
@@ -157,11 +193,16 @@ def main() -> int:
                     help="Judge-eigener ASR-Prompt (granite-plus braucht seinen eigenen)")
     ap.add_argument("--asr-prompt", dest="asr_prompt", default=None,
                     help="Whisper-Initial-Prompt: draengt zu ausgeschriebenen Zahlwoertern")
+    ap.add_argument("--feld", action="append", default=[], metavar="NAME=WERT",
+                    help="zusaetzliches Formularfeld am ASR-Endpunkt, z. B. transcript_mode=clean")
+    ap.add_argument("--chat-kwargs", type=json.loads, default=None, metavar="JSON",
+                    help='chat_template_kwargs, z. B. \'{"language": "German", "digits": false}\'')
     ap.add_argument("--out", default="results/judge_bench")
     args = ap.parse_args()
 
     cats = {c.strip() for c in args.category.split(",") if c.strip()} or None
-    r = bench(args.judge, args.label, args.runs, cats, args.endpoint, args.prompt, args.asr_prompt)
+    r = bench(args.judge, args.label, args.runs, cats, args.endpoint, args.prompt,
+              args.asr_prompt, formularfelder(args.feld), args.chat_kwargs)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     (out / f"{args.label}.json").write_text(
