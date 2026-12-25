@@ -17,6 +17,9 @@ __pycache__/
 # dasselbe Audio. 2,3 MB fuer vier Szenen.
 !testset/diarisierung/*.wav
 
+# FLEURS wird geladen (eval/asr_fleurs.py holen), nicht mitgeliefert
+testset/fleurs_de/
+
 # Editors / OS
 .idea/
 .vscode/

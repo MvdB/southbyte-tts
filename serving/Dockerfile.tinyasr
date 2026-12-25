@@ -1,0 +1,45 @@
+# TinyASR (Telegram) auf DGX Spark (GB10, aarch64) — Spracherkennung auf der CPU.
+#
+# Die Laufzeit ist eine Rust-Bibliothek mit C-Schnittstelle; einen Server oder
+# ein Python-Paket gibt es nicht (Stand 23.12.2026). Stufe 1 baut sie als
+# gemeinsame Bibliothek, Stufe 2 ruft sie ueber ctypes auf.
+#
+# Auf einen festen Commit gepinnt: Es gibt kein Release, und die Schnittstelle
+# aendert sich noch (Version 10 vom 23.12.2026 verlangt genau eine Sprache je
+# Aufnahme). Der Klon laesst models/ aus — die Gewichte (ueber 1 GB) kommen aus
+# dem Modellspeicher, nicht ins Image.
+#
+# Lizenz: Bibliothek und Modelle stehen unter GPL-3.0-or-later.
+FROM rust:1.100.1-slim-bookworm AS bau
+
+ARG TINYASR_COMMIT=39021c5372
+
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+RUN git clone --filter=blob:none --no-checkout https://github.com/dkaraush/tinyasr.git /src \
+    && cd /src \
+    && git sparse-checkout set --no-cone '/src/' '/include/' '/Cargo.toml' '/LICENSE' '/README.md' \
+    && git checkout --quiet "${TINYASR_COMMIT}" \
+    && git rev-parse HEAD > /tinyasr.commit
+WORKDIR /src
+# Das Projekt selbst baut nur eine statische Bibliothek; ctypes braucht eine gemeinsame.
+RUN cargo rustc --release --features c-api --lib --crate-type cdylib
+
+FROM python:3.12-slim
+
+RUN pip install --no-cache-dir fastapi "uvicorn[standard]" python-multipart numpy soundfile soxr
+
+COPY --from=bau /src/target/release/libtinyasr.so /opt/tinyasr/libtinyasr.so
+COPY --from=bau /src/LICENSE /opt/tinyasr/LICENSE.tinyasr
+COPY --from=bau /tinyasr.commit /opt/tinyasr/commit
+COPY server_tinyasr.py /opt/tinyasr/server_tinyasr.py
+
+RUN python3 -c "import ctypes, soundfile, soxr; l = ctypes.CDLL('/opt/tinyasr/libtinyasr.so'); l.tinyasr_version.restype = ctypes.c_uint32; print('tinyasr OK, Version', l.tinyasr_version())"
+
+ENV TINYASR_MODELLE=/hf_models/TelegramMessenger--TinyASR/models \
+    TINYASR_PAKET=fr-de \
+    TINYASR_SPRACHE=de \
+    PORT=8019
+
+EXPOSE 8019
+ENTRYPOINT ["python3", "/opt/tinyasr/server_tinyasr.py"]

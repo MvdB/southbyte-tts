@@ -14,13 +14,13 @@ keine Verständlichkeit gegenüber den Nachrichtenstimmen. Der Zweit-Judge ist
 durchweg milder, ordnet aber gleich; der Abstand der beiden Stimmen
 untereinander (0.007) liegt ohnehin unter der Rauschgrenze von ~0.02.
 
-**EINZIGER OFFENER PUNKT: Michael hat die Hörproben noch nicht bewertet.**
+**EINZIGER OFFENER PUNKT: Die Hörproben sind noch nicht bewertet.**
 Gesetzt sind B (männlich) und F (weiblich) — eine Auswahl, die ich am
 2026-07-30 unter Zeitdruck getroffen habe, ohne dass sie jemand gehört hätte.
-Die zehn Proben wurden am 2026-07-31 neu erzeugt und ihm als HTML-Seite
-geschickt; erzeugbar mit den Beschreibungen unten über `voice: "design"` plus
-freiem `instruct` im Request (kein Neustart des Servers nötig). Falls ihm eine
-andere gefällt: Beschreibung in `VOICE_DESIGN_PRESETS`
+Die zehn Proben wurden am 2026-07-31 neu erzeugt und als HTML-Seite
+bereitgelegt; erzeugbar mit den Beschreibungen unten über `voice: "design"` plus
+freiem `instruct` im Request (kein Neustart des Servers nötig). Falls eine
+andere besser gefällt: Beschreibung in `VOICE_DESIGN_PRESETS`
 (`serving/server_qwen3tts.py`) tauschen, Image neu bauen, Eval nachziehen.
 
 Sprechtempo der Kandidaten (s/Zeichen, Schulungstext):
