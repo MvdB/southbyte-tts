@@ -1,0 +1,28 @@
+# NeuTTS Mini 1 (Neuphonic) auf DGX Spark (GB10, aarch64).
+#
+# Laeuft ueber neutts, die Laufzeit des Herstellers (C++, GGUF, CPU). Die
+# kleine Installation braucht kein torch, deshalb wie phonon auf
+# python:3.12-slim statt auf dem 24-GB-Image spark-qwen3-tts:v1. Das
+# aarch64-Rad verlangt Armv8.2 mit dotprod und fp16; der GB10 hat beides.
+#
+# Auf eine feste Version gepinnt: Zahlen, Daten und Betraege schreibt die
+# Laufzeit aus, eine andere Version misst etwas anderes. 2.0.1 gehoert zum
+# Modellstand 0d00c585 vom 22.12.2026 (neutts/_hub.py, RELEASE).
+FROM python:3.12-slim
+
+ARG NEUTTS_VERSION=2.0.1
+
+RUN pip install --no-cache-dir "neutts==${NEUTTS_VERSION}" fastapi "uvicorn[standard]" \
+    && python3 -c "from neutts import NeuTTSMini, _runtime; _runtime.load(); print('neutts OK', len(NeuTTSMini.SPEAKERS), 'Stimmen')"
+
+COPY server_neutts.py /opt/neutts/server_neutts.py
+
+# Beide Schalter: der erste gilt fuer neutts, der zweite fuer alles daneben.
+ENV NEUTTS_TELEMETRY=0 \
+    DO_NOT_TRACK=1 \
+    HF_HUB_OFFLINE=1 \
+    PYTHONUNBUFFERED=1 \
+    PORT=8022
+
+EXPOSE 8022
+ENTRYPOINT ["python3", "/opt/neutts/server_neutts.py"]

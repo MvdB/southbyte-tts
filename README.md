@@ -1,6 +1,6 @@
 # southbyte-tts
 
-Speech synthesis on an **NVIDIA DGX Spark**: five TTS models behind one API, and
+Speech synthesis on an **NVIDIA DGX Spark**: twelve TTS models behind one API, and
 an automated evaluation that measures how well they actually speak **German**.
 
 **→ [The comparison](https://mvdb.github.io/southbyte-tts/)** — every model and
@@ -11,7 +11,7 @@ voice ranked, with all 43 clips to listen to.
 
 ## What it does
 
-Eight models, one OpenAI-compatible API — the evaluator only needs a different
+Twelve models, one OpenAI-compatible API — the evaluator only needs a different
 `--tts` URL:
 
 | Model | Port | Licence | |
@@ -24,6 +24,10 @@ Eight models, one OpenAI-compatible API — the evaluator only needs a different
 | [Audio8-TTS-Preview-0.6b](https://huggingface.co/Audio8/Audio8-TTS-Preview-0.6b) | 8009 | Apache-2.0 | Zero-shot cloning; needs the reference **transcript** alongside the WAV. No language parameter. 44.1 kHz |
 | [audio8-TTS-0.1B-ONNX-INT8](https://huggingface.co/Audio8/audio8-TTS-0.1B-ONNX-INT8) | 8012 | Apache-2.0 | Runs on **ONNX Runtime, CPU** — no torch. A voice is a registered code set, not a file |
 | [Breeze-TTS-2](https://huggingface.co/BreezeBlue/Breeze-TTS-2) | 8013 | **NC (BreezeBlue)** | **Cannot speak German** (card: en/zh only) and non-commercial — measured to document the gap, not for comparison |
+| [AuK](https://huggingface.co/tencent/AuK) | 8014 | MIT | Speaks German but fails on numbers |
+| [phonon-40m](https://huggingface.co/gradium/phonon-40m-de) | 8015 | **CC BY-NC 4.0** | **Non-commercial.** 40M parameters, runs on the **CPU** — no torch. German-only and multilingual variant |
+| [LFM3-Audio-2B](https://huggingface.co/LiquidAI/LFM3-Audio-2B) | 8016 | LFM 1.0 | Commercial use only below 10M USD annual revenue. TTS **and** ASR; no named voices, no cloning |
+| [NeuTTS Mini 1](https://huggingface.co/neuphonic/neutts-mini-1) | 8022 | NeuTTS 1.1 | Commercial use only below 1M USD annual revenue. Runs on the **CPU** — no torch. 3 German voices plus cloning; at most 30 s per call |
 
 And a **German testset that public benchmarks do not cover**: 43 cases probing
 number and date normalization, long compounds, loanwords, umlaut minimal pairs,
@@ -34,32 +38,39 @@ Leading group (capped WER, lower is better — full table on the page):
 
 | Model · voice | WER |
 |---|---|
+| NeuTTS Mini 1 · `felix` | 0.117 |
+| NeuTTS Mini 1 · `de_f1` (cloned) | 0.119 |
+| phonon-40m-de · `default` | 0.121 |
+| phonon-40m-de · `henrik` | 0.123 |
+| NeuTTS Mini 1 · `lena` | 0.123 |
+| NeuTTS Mini 1 · `jonas` | 0.127 |
 | Audio8-TTS-Preview-0.6b · `default` | 0.152 |
 | Qwen3-TTS CustomVoice · `uncle_fu` | 0.156 |
-| Audio8-TTS-Preview-0.6b · `de_f1` | 0.157 |
 | Voxtral-4B-TTS · `de_female` | 0.158 |
-| Qwen3-TTS VoiceDesign · `de_male_young` | 0.160 |
 | Magpie **with** the German TN layer · `sofia` | 0.173 |
 | Magpie **without** it · `sofia` | 0.224 |
 
-**Those top five are one group, not a ranking.** Repeating a configuration moves
-it by about 0.02 WER, so a 0.008 spread carries no signal — read the table as
-"these are indistinguishable", not as places.
+**Those top six are one group, not a ranking.** Repeating a configuration moves
+it by about 0.02 WER, so a 0.010 spread carries no signal — read the rows as
+"these are indistinguishable", not as places. The step to Audio8 and Qwen is
+larger than that, but not settled either: under the second judge most of it
+disappears (0.066–0.082 against 0.083 and 0.089).
 
-Two results in it *are* signal, because they exceed that spread:
+Two things do stand out:
 
 - **Magpie with vs. without the German TN layer**: same model, same voice, 0.05
-  apart — text normalization is worth more than the choice of model.
-- **Umlauts**: both Audio8 runs score **0.000** across 6 cases × 3 repeats;
-  every other model has errors there. On the largest category, `normalization`
-  (18 of 43 cases), Audio8 is *not* ahead — 0.298 against 0.285 for `uncle_fu`.
-  Its overall position comes from the easier categories, not the hard one.
+  apart — text normalization matters as much as the choice of model.
+- **Small CPU models have caught up.** NeuTTS Mini 1 and phonon-40m need no GPU
+  and lead the table. On the Spark's CPU, NeuTTS speaks at RTF 0.04–0.05 (more
+  than 20× real time) and phonon at RTF 0.09–0.12. The older
+  audio8-TTS-0.1B-ONNX-INT8 needs RTF 1.6–2.0 for 0.204 WER.
 
-And one result the leaderboard position hides: **audio8-TTS-0.1B-ONNX-INT8 needs
-no GPU at all.** On the CPU alone it reaches RTF 1.6–2.0 (about half real time)
-at 0.204 WER cloned / 0.270 with its packaged voice. That is 0.05 worse than its
-0.6b sibling — a real, measurable cost — but it is the only model here that runs
-on a machine without an accelerator.
+And one thing the average hides: **both judges can be wrong at once.** For
+`Dr. Weber wohnt in der Hauptstr. 5.` they reported that NeuTTS drops the number;
+a listener hears it clearly. What the model really does is speak the abbreviation
+as written — *Hauptstr*, not *Hauptstraße* — and that throws the judges off.
+Expand abbreviations before the text reaches the model, and listen before
+trusting a single case.
 
 ## Getting it running
 
@@ -96,7 +107,7 @@ python eval/roundtrip_eval.py \
 python eval/make_docs.py
 ```
 
-The other four adapters, their environment variables, the endpoints and the
+The other adapters, their environment variables, the endpoints and the
 image layering: [`docs/serving.md`](docs/serving.md).
 
 Speech recognition models are compared on real voices — 862 German FLEURS
@@ -155,7 +166,9 @@ Code in this repository is MIT.
 Open Model License; Qwen3-TTS — Apache-2.0; Chatterbox — MIT, with a Perth
 watermark in generated audio; VoxCPM2 — Apache-2.0, upstream forbids
 impersonation, fraud and disinformation and recommends marking AI-generated
-content; Voxtral TTS — **CC BY-NC 4.0, non-commercial**.
+content; Voxtral TTS and phonon-40m — **CC BY-NC 4.0, non-commercial**;
+LFM3-Audio and NeuTTS Mini 1 — **commercial use only below an annual revenue of
+10M and 1M USD** respectively, for NeuTTS including the generated audio.
 
 All audio under `docs/` is AI-generated and marked as such. These notes are
 pointers, not legal advice — the upstream licence texts are authoritative.
@@ -177,7 +190,7 @@ Issues and pull requests are welcome; nobody is on call for them.
 
 | | |
 |---|---|
-| [`docs/serving.md`](docs/serving.md) | All five adapters: build, start, endpoints, environment, image layering, and the Voxtral pins |
+| [`docs/serving.md`](docs/serving.md) | The adapters: build, start, endpoints, environment, image layering, and the Voxtral pins |
 | [`docs/eval.md`](docs/eval.md) | The testset by category, how the eval runs, what it writes, capped WER and runaway detection, how the judge was chosen and which candidates were rejected |
 
 ## Part of the southbyte family

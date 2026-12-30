@@ -31,6 +31,7 @@ Four TTS model adapters, all exposing the **same OpenAI-compatible API** (`POST 
 | `serving/server_audio8_onnx.py` | Audio8/audio8-TTS-0.1B-ONNX-INT8 | 8012 | `spark-audio8-onnx:v1` |
 | `serving/server_phonon.py` | gradium/phonon-40m-de, -multilingual (via `MODEL_DIR`) | 8015 | `spark-phonon:v1` |
 | `serving/server_lfm3_audio.py` | LiquidAI/LFM3-Audio-2B (TTS + ASR) | 8016 | `spark-lfm3-audio:v1` |
+| `serving/server_neutts.py` | neuphonic/neutts-mini-1 | 8022 | `spark-neutts:v1` |
 | — (vLLM-Omni native) | mistralai/Voxtral-4B-TTS-2603 | 8005 | `spark-voxtral-tts:v1` |
 
 Image layering matters: `Dockerfile.chatterbox` and `Dockerfile.voxcpm` build **FROM `spark-qwen3-tts:v1`** (it already contains NGC torch + source-built torchaudio); `Dockerfile.tn` builds FROM `spark-magpie-tts:v1` and adds German text normalization (pynini has no aarch64 wheel — prebuilt OpenFst/pynini artifacts are required in the build context, see its header). Without the `.tn` layer, Magpie's `apply_TN` is a **silent no-op**. Each derived Dockerfile ends its pip install with an import/CUDA guard (`torch.version.cuda`, torchaudio CUDA check, model import) — keep that when touching dependencies.
@@ -42,6 +43,8 @@ The 0.1B ONNX model is the one adapter that runs **no torch at all**. It ships i
 phonon-40m (gradium, CC BY-NC 4.0) also runs **without torch**: `server_phonon.py` wraps `ptts`, the vendor's Rust runtime on GGUF weights (q8, CPU, RTF ~0.2), pinned to `ptts==0.5.0` because the German text normalization (numbers, currency, abbreviations) lives in the runtime — the transformers path skips it. Local paths never download; voices come from the local catalog `gradium--phonon-voices/voices.jsonl` plus the checkpoint's built-in `default`. `gradium/phonon-mimi` is **not** needed for catalog voices (the codec decoder ships inside `model.safetensors`; phonon-40m cannot clone). The runtime's fixed seed only sets the start state — three requests for the same text give three different clips, so `--repeats 3` measures real spread. One server normalizes one language (`PHONON_LANG`, default `de`).
 
 LFM3-Audio-2B (LiquidAI, LFM Open License 1.0) runs on **transformers 5.21.1** (`Dockerfile.lfm3audio`, FROM `spark-qwen3-tts:v1` plus one pip layer): vLLM has no LFM3 support at all (29.10.2026). It has no named voices and cannot clone; language and gender go into the system prompt (`Perform TTS in German using a female voice.`), so `/v1/voices` is just `female`/`male`. The same adapter serves `/v1/audio/transcriptions` (`Perform ASR in German.`) for judge calibration; it accepts but ignores `prompt` (`X-Prompt-Ignored`). 24 kHz out, RTF ~1.
+
+NeuTTS Mini 1 (Neuphonic, NeuTTS Open License 1.1: commercial use only below 1M USD annual revenue; gated on HF) also runs **without torch**: `server_neutts.py` wraps `neutts`, the vendor's C++ runtime on GGUF weights (q8, CPU), pinned to `neutts==2.0.1` because the runtime writes out numbers, dates and prices itself. German voices are `jonas`, `lena`, `felix` (inside the package, not in the model repo); every `voices/<name>.wav` with a `<name>.txt` transcript is cloned at start. One call speaks at most 30 s — the runtime only *warns* when it cuts the audio, the adapter turns that into HTTP 422. Without a fixed seed every call draws a new one, so `--repeats 3` measures real spread. Vendor telemetry is off (`NEUTTS_TELEMETRY=0`). `run_neutts.sh` checks the GGUF files against `SHA256SUMS` before starting.
 
 Voxtral is different: no adapter of ours — vLLM-Omni serves `/v1/audio/speech` natively (`Dockerfile.voxtral`, FROM `vllm/vllm-openai:v0.25.1` + `vllm-omni==0.25.0rc1`; the stable 0.24.0 is **broken** for this model — it ignores the input text). Two hard-won platform facts in `vllm-omni/voxtral_tts_stages.yaml` (now in the sibling repo [southbyte-spark-profiles](https://github.com/MvdB/southbyte-spark-profiles); `run_voxtral_tts.sh` mounts it via `$SPARK_PROFILES_DIR`): `enforce_eager` is required on GB10 (CUDA graphs corrupt the audio), and vllm/vllm-omni must match in minor version. The evaluator auto-detects native endpoints via `/v1/models` (sends `model` field, falls back to WAV-length timing).
 
@@ -109,6 +112,12 @@ python eval/roundtrip_eval.py \
   --voice uncle_fu \
   --repeats 3 \
   --out results/$(date +%Y-%m-%d)_<config>_n3
+
+# One model, several voices, both judges — checks everything first, runs the judges
+# one after the other and stops what it started (PROBE=5: smoke run, NUR_PRUEFEN=1: checks only).
+# JUDGE_MODELS_DIR points to the archive when the judges are not in ~/hf_models:
+./eval/ein_modell.sh serving/run_neutts.sh neutts-tts 8022 \
+  neutts-jonas=jonas neutts-lena=lena neutts-felix=felix neutts-de-f1=de_f1
 
 # Quick smoke: --limit 5; restrict categories: --category normalization,umlaut
 # Listening page for human spot-check:
