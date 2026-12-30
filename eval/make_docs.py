@@ -81,6 +81,7 @@ LICENSES = [
     ("AuK", "MIT"),
     ("phonon", "CC BY-NC 4.0 (nicht-kommerziell)"),
     ("LFM3-Audio", "LFM Open License 1.0 (kommerziell nur unter 10 Mio. USD Jahresumsatz)"),
+    ("neutts", "NeuTTS Open License 1.1 (kommerziell nur unter 1 Mio. USD Jahresumsatz)"),
 ]
 
 DISCLAIMER = (

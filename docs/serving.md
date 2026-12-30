@@ -1,4 +1,4 @@
-# The five adapters
+# The adapters
 
 All expose the same OpenAI-compatible API, so the evaluator only needs a
 different `--tts` URL. Models are mounted **read-only** from `~/hf_models`
@@ -68,6 +68,20 @@ and they would have collided in `docs/`.
 
 `/voices/<name>.wav` is the reference; the clone is zero-shot. Generated audio
 carries a Perth watermark — that is upstream behaviour, not a setting.
+
+## NeuTTS Mini 1 runs on the CPU
+
+```bash
+docker build -t spark-neutts:v1 -f Dockerfile.neutts .
+./run_neutts.sh                                       # port 8022
+```
+
+`server_neutts.py` wraps the vendor's own runtime, pinned to `neutts==2.0.1`,
+because that runtime writes out numbers, dates and prices itself. `jonas`, `lena`
+and `felix` are built in; every `voices/<name>.wav` with a `<name>.txt`
+transcript is cloned at start. One call speaks at most 30 s: the runtime only
+warns when it cuts the audio, the adapter answers with HTTP 422 instead. Vendor
+telemetry is off. The model is gated on HuggingFace.
 
 ## The Voxtral pins, learned the hard way
 
